@@ -108,14 +108,22 @@ class _ProgressWatchdog:
     BASE_STEPS = 120
     MAX_STEPS = 150
     REQUIRED_RECENT_PROGRESS = 12
+    EXTERNAL_SEARCH_STEPS = 15
+    EXTERNAL_FORM_MARKER = "@@APPLICATION_FORM_REACHED"
 
-    def __init__(self) -> None:
+    def __init__(self, *, easy_apply: bool | None) -> None:
         self.last_step = 0
         self.last_progress_step = 0
         self._last_fingerprint = ""
+        self._waiting_for_external_form = not easy_apply
+        self.stop_reason: str | None = None
 
-    def observe(self, browser_state, step_num: int) -> None:
+    def observe(self, browser_state, agent_output, step_num: int) -> None:
         """Record meaningful browser-state changes without retaining page data."""
+        if self._waiting_for_external_form and any(
+            line.strip() == self.EXTERNAL_FORM_MARKER for line in (agent_output.memory or "").splitlines()
+        ):
+            self._waiting_for_external_form = False
         values = [
             getattr(browser_state, name, "")
             for name in ("url", "title", "tabs", "dom_state")
@@ -127,7 +135,11 @@ class _ProgressWatchdog:
         self.last_step = step_num
 
     async def should_stop(self) -> bool:
-        """Stop at 120 unless the preceding form state was still progressing."""
+        if self._waiting_for_external_form and self.last_step >= self.EXTERNAL_SEARCH_STEPS:
+            self.stop_reason = (
+                f"Couldn't reach the selected job's application form within {self.EXTERNAL_SEARCH_STEPS} browser steps."
+            )
+            return True
         if self.last_step < self.BASE_STEPS:
             return False
         return self.last_step - self.last_progress_step >= self.REQUIRED_RECENT_PROGRESS
@@ -246,7 +258,7 @@ async def save_new_qa(new_questions: dict, source_domain: str = ""):
             save_json(QA_FILE, qa)
 
 
-async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[str], easy_apply: bool, worker_id: int, resume_path_override: str | None = None, browser_profile_dir: Path | None = None) -> str:
+async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[str], easy_apply: bool | None, worker_id: int, resume_path_override: str | None = None, browser_profile_dir: Path | None = None) -> str:
     """Apply to a single job. Returns final status."""
     url = job["url"]
     title = job.get("title", "Unknown")
@@ -344,17 +356,27 @@ async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[
                 "5. If nothing works after 3 attempts, report failure and move to the next job\n"
             )
 
+        apply_route = "Click Apply and follow through to the external application page."
+        if easy_apply is None:
+            apply_route = (
+                "Inspect the selected job's button. If it offers Easy Apply, open that form and complete it on LinkedIn. "
+                "If it offers external Apply, follow the instructions below."
+            )
         apply_instructions = (
-            f"Go to {url} on LinkedIn. Click Apply and follow through to the external application page. "
+            f"Go to {url} on LinkedIn. {apply_route} "
             f"Use resume at {resume_path}. Auto-fill all fields from candidate profile.\n"
-            f"NAVIGATING EXTERNAL SITES:\n"
-            f"- The LinkedIn 'Apply' button often opens a company careers page, NOT the application form directly.\n"
-            f"- You MUST explore the landing page: look for 'Apply Now', 'Submit Application', or similar buttons.\n"
-            f"- Scroll down — the apply button is often below the job description.\n"
-            f"- If you see a job listing page, click on the specific job title first, then look for the apply button.\n"
-            f"- Some sites require you to click through 2-3 pages before reaching the actual form.\n"
-            f"- If the page looks blank or is loading, wait 3-5 seconds and try scrolling.\n"
-            f"- NEVER give up just because the form isn't immediately visible — always explore the page first.\n\n"
+            f"REACHING THE APPLICATION FORM:\n"
+            f"- Apply only to the selected listing: {title} at {company}, {job.get('location', '')}. "
+            f"Use the job ID when visible and check the title, employer, and location if the site shows similar listings.\n"
+            f"- For external Apply, follow the selected job's link once. If it lands on a directory, search once for the selected job. "
+            f"On the correct job details, check for Apply, including below the description.\n"
+            f"- Stop with done(success=false) and explain the blocker if the listing cannot be matched, "
+            f"the Apply button is missing after checking the posting, or clicking Apply returns you to the same unrelated page. "
+            f"Use up to three distinct attempts to reach the form. Reopening tabs or repeating redirects does not count as progress.\n"
+            f"- You have {_ProgressWatchdog.EXTERNAL_SEARCH_STEPS} browser steps to reach the selected job's form. "
+            f"Once you visibly confirm that form, or an ATS sign-in screen reached through that job's verified Apply button, "
+            f"write {_ProgressWatchdog.EXTERNAL_FORM_MARKER} on its own line in memory. "
+            f"A job board, listing, recruiter landing page, or generic login page does not qualify.\n\n"
             f"EMAIL USAGE:\n"
             f"- For APPLICATION FORM fields (contact email, email address, etc.): use <secret>email</secret>\n"
             f"- For LOGGING IN or CREATING ACCOUNTS on external ATS sites: use <secret>account_email</secret> and <secret>password</secret>\n"
@@ -368,12 +390,12 @@ async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[
 
     _agent_log_start("apply", f"{title} at {company}")
 
-    progress_watchdog = _ProgressWatchdog()
+    progress_watchdog = _ProgressWatchdog(easy_apply=easy_apply)
     MAX_STEPS = progress_watchdog.MAX_STEPS
 
     def _on_step_with_limit(browser_state, agent_output, step_num):
         _agent_on_step(browser_state, agent_output, step_num)
-        progress_watchdog.observe(browser_state, step_num)
+        progress_watchdog.observe(browser_state, agent_output, step_num)
 
     agent = Agent(
         task=(
@@ -429,6 +451,8 @@ async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[
 
     try:
         result = await agent.run(max_steps=MAX_STEPS)
+        if progress_watchdog.stop_reason:
+            raise RuntimeError(progress_watchdog.stop_reason)
 
         # Extract Q&A from history
         _, new_questions = extract_from_history(result)
@@ -503,7 +527,7 @@ async def apply_to_job(job: dict, profile: dict, qa: dict, applied_labels: list[
             return "failed"
 
     except Exception as e:
-        error_str = str(e)
+        error_str = progress_watchdog.stop_reason or str(e)
         if "security token" in error_str.lower() or "expired" in error_str.lower():
             refresh_credentials()
             await save_job_status(url, "pending", "credentials_expired_retry")
@@ -530,7 +554,9 @@ async def worker(name: str, worker_id: int, queue: asyncio.Queue, profile: dict,
         except asyncio.QueueEmpty:
             break
 
-        job_easy_apply = job.get("easy_apply", easy_apply) if job.get("easy_apply") is not None else easy_apply
+        job_easy_apply = job.get("easy_apply")
+        if job_easy_apply is None and not easy_apply:
+            job_easy_apply = False
         status = await apply_to_job(
             job, profile, qa, applied_labels, job_easy_apply, worker_id,
             browser_profile_dir=browser_profile_dir,

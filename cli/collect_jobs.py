@@ -165,19 +165,55 @@ _SCROLL_LINKEDIN_RESULTS_JS = r"""
 
 
 _NEXT_LINKEDIN_PAGE_JS = r"""
-() => {
-  const visible = (node) => node.getClientRects().length > 0;
-  const controls = Array.from(document.querySelectorAll("button, a"));
-  const next = controls.find(node => {
-    if (!visible(node) || node.disabled || node.getAttribute("aria-disabled") === "true") return false;
-    const label = (node.innerText || node.getAttribute("aria-label") || "").trim();
-    if (label !== "Next") return false;
-    const context = (node.parentElement?.innerText || "").trim();
-    return /Previous|Page\s*\d|\b\d+\b/.test(context);
-  });
-  if (!next) return false;
-  next.click();
-  return true;
+(preferNumberedPage = false) => {
+  const controlSelector = "button, a, [role='button']";
+  const pageNumber = (node) => {
+    const label = (node.getAttribute("aria-label") || "").trim();
+    const text = (node.textContent || "").trim();
+    return Number(label.match(/^(?:go to )?page\s+(\d+)\b/i)?.[1] || text.match(/^\d+$/)?.[0] || 0);
+  };
+  const enabled = (node) => node.getClientRects().length > 0
+    && !node.disabled && !node.closest("[aria-disabled='true']");
+  const currentSelector = "[aria-current='page'], [aria-current='true'], [aria-selected='true'], .artdeco-pagination__indicator--number.active";
+  const paginators = new Set(document.querySelectorAll([
+    ".jobs-search-pagination",
+    ".jobs-search-results-list__pagination",
+    ".artdeco-pagination",
+    "[data-testid*='pagination' i]",
+    "[componentkey*='pagination' i]",
+    "[aria-label*='pagination' i]"
+  ].join(",")));
+
+  // Some LinkedIn layouts identify the current page without labeling its container.
+  for (const current of document.querySelectorAll(currentSelector)) {
+    if (!pageNumber(current)) continue;
+    for (let container = current.parentElement; container && container !== document.body; container = container.parentElement) {
+      if (container.matches("main, aside, header, footer, [role='dialog']")) break;
+      const numbered = Array.from(container.querySelectorAll(controlSelector)).filter(pageNumber);
+      if (numbered.length < 2) continue;
+      paginators.add(container.closest("nav, [role='navigation']") || container);
+      break;
+    }
+  }
+
+  for (const paginator of paginators) {
+    if (paginator.closest("[role='dialog']")) continue;
+    const controls = Array.from(paginator.querySelectorAll(controlSelector));
+    const current = controls.find(node => pageNumber(node) && node.closest(currentSelector));
+    const currentPage = current ? pageNumber(current) : 0;
+    const numbered = currentPage && controls.find(node => enabled(node) && pageNumber(node) === currentPage + 1);
+    const arrow = controls.find(node => enabled(node) && (
+      [node.innerText, node.getAttribute("aria-label"), node.getAttribute("title")]
+        .some(label => /^(?:(?:go to|view) )?next(?: page)?$/i.test(label?.trim() || ""))
+      || node.matches(".jobs-search-pagination__button--next, .artdeco-pagination__button--next, [rel='next']")
+    ));
+    const next = preferNumberedPage ? numbered : (arrow || numbered);
+    if (!next) continue;
+    next.scrollIntoView({block: "nearest"});
+    next.click();
+    return true;
+  }
+  return false;
 }
 """
 
@@ -200,15 +236,19 @@ async def _results_signature(page) -> tuple[str, ...]:
 
 
 async def _go_to_next_linkedin_page(page, previous_signature: tuple[str, ...]) -> bool:
+    previous_ids = set(previous_signature)
     previous_url = await page.evaluate("() => location.href")
-    clicked = (await page.evaluate(_NEXT_LINKEDIN_PAGE_JS)).lower() == "true"
-    if not clicked:
-        return False
-    for _ in range(20):
-        await asyncio.sleep(0.5)
-        current_url = await page.evaluate("() => location.href")
-        if current_url != previous_url or await _results_signature(page) != previous_signature:
-            return True
+    for args in ((), (True,)):
+        if (await page.evaluate(_NEXT_LINKEDIN_PAGE_JS, *args)).lower() != "true":
+            break
+        for _ in range(20):
+            await asyncio.sleep(0.5)
+            if set(await _results_signature(page)) - previous_ids:
+                return True
+        # A changed URL may mean the next page is still loading. Avoid skipping it.
+        if await page.evaluate("() => location.href") != previous_url:
+            break
+    print("    LinkedIn pagination stopped: no next page with new result cards was detected.")
     return False
 
 

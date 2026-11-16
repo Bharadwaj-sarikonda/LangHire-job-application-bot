@@ -173,7 +173,7 @@ export interface TailorResult {
 export interface PluginFilter {
   key: string;
   label: string;
-  type: "select" | "text";
+  type: "select" | "text" | "toggle";
   options: { value: string; label: string }[];
   url_param: string;
   default: string;

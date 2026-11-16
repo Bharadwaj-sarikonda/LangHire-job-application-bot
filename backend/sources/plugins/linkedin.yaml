@@ -61,6 +61,12 @@ filters:
       - { value: "I", label: "Internship" }
     url_param: "f_JT"
 
+  - key: under_10_applicants
+    label: "Under 10 applicants"
+    type: toggle
+    url_param: "f_EA"
+    default: "true"
+
 collection_prompt: |
   FIRST — LOGIN CHECK:
   1. Go to https://www.linkedin.com/feed/ to check if you're logged into LinkedIn.

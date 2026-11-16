@@ -109,6 +109,30 @@ describe("CollectTab", () => {
     expect(screen.getByRole("button", { name: "Indeed" })).toBeInTheDocument();
   });
 
+  it("defaults LinkedIn's applicant switch on and sends an explicit off value", async () => {
+    const filter = {
+      key: "under_10_applicants",
+      label: "Under 10 applicants",
+      type: "toggle" as const,
+      options: [],
+      url_param: "f_EA",
+      default: "true",
+    };
+    mockGetPlugins.mockResolvedValue({
+      success: true,
+      plugins: [{ ...linkedinPlugin, filters: [filter] }, indeedPlugin],
+    });
+    const user = userEvent.setup();
+    render(<CollectTab onJobsChanged={onJobsChanged} />);
+    const toggle = await screen.findByRole("switch", { name: filter.label });
+    expect(toggle).toBeChecked();
+    await user.click(toggle);
+    expect(toggle).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: /collector\.start/ }));
+    await user.click(await screen.findByRole("button", { name: "Got it, Start" }));
+    expect(mockStart).toHaveBeenLastCalledWith(undefined, 20, "linkedin", { under_10_applicants: "" });
+  });
+
   it("opens the confirm dialog and starts collection on confirm", async () => {
     const user = userEvent.setup();
     render(<CollectTab onJobsChanged={onJobsChanged} />);

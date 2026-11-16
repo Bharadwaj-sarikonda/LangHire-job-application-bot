@@ -73,15 +73,11 @@ class PluginConfig:
         )
         # Append filter URL params
         filter_params = []
-        if filters:
-            for f in self.filters:
-                value = filters.get(f.key, "")
-                if value and f.url_param:
-                    filter_params.append(f"{f.url_param}={value}")
-        else:
-            for f in self.filters:
-                if f.default and f.url_param:
-                    filter_params.append(f"{f.url_param}={f.default}")
+        for f in self.filters:
+            default = f.default if not filters or f.type == "toggle" else ""
+            value = (filters or {}).get(f.key, default)
+            if value and f.url_param:
+                filter_params.append(f"{f.url_param}={value}")
         if filter_params:
             sep = "&" if "?" in search_url else "?"
             search_url += sep + "&".join(filter_params)

@@ -328,24 +328,18 @@ async def collect_for_title(title: str, existing_jobs: dict, profile: dict, max_
     from urllib.parse import quote
     search_url = f"https://www.linkedin.com/jobs/search/?keywords={quote(title)}&location={quote(locations)}"
 
-    # Preserve the default time window when only a company is supplied.
-    # An explicitly empty date value still means any time.
-    filters = {"date_posted": "r604800", **(filters or {})}
-    # Append filter parameters from the UI
-    if filters:
-        # Map of known LinkedIn filter keys to URL params
-        LINKEDIN_FILTER_PARAMS = {
-            "date_posted": "f_TPR",
-            "experience_level": "f_E",
-            "work_type": "f_WT",
-            "job_type": "f_JT",
-        }
-        for key, value in filters.items():
-            if value and key in LINKEDIN_FILTER_PARAMS:
-                search_url += f"&{LINKEDIN_FILTER_PARAMS[key]}={quote(str(value))}"
-    else:
-        # Default: past week
-        search_url += "&f_TPR=r604800"
+    # Explicitly empty values turn off the corresponding default filter.
+    filters = {"date_posted": "r604800", "under_10_applicants": "true", **(filters or {})}
+    linkedin_filter_params = {
+        "date_posted": "f_TPR",
+        "experience_level": "f_E",
+        "work_type": "f_WT",
+        "job_type": "f_JT",
+        "under_10_applicants": "f_EA",
+    }
+    for key, value in filters.items():
+        if value and key in linkedin_filter_params:
+            search_url += f"&{linkedin_filter_params[key]}={quote(str(value))}"
 
     companies = list(dict.fromkeys(name.strip() for name in str((filters or {}).get("company") or "").split(",") if name.strip()))
     company_instructions = ""

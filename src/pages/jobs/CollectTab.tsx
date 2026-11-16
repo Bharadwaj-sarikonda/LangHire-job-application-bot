@@ -302,6 +302,24 @@ export default function CollectTab({ onJobsChanged }: CollectTabProps) {
                       </option>
                     ))}
                   </select>
+                ) : filter.type === "toggle" ? (
+                  <div className="relative inline-flex items-center">
+                    <input
+                      id={`collect-filter-${filter.key}`}
+                      type="checkbox"
+                      role="switch"
+                      checked={(collectFilters[filter.key] ?? filter.default) === "true"}
+                      onChange={(e) =>
+                        setCollectFilters((prev) => ({
+                          ...prev,
+                          [filter.key]: e.target.checked ? "true" : "",
+                        }))
+                      }
+                      disabled={collecting}
+                      className="peer sr-only"
+                    />
+                    <label htmlFor={`collect-filter-${filter.key}`} aria-hidden="true" className="h-6 w-11 cursor-pointer rounded-full bg-secondary border border-border after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-transform after:content-[''] peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:opacity-50" />
+                  </div>
                 ) : (
                   <input
                     id={`collect-filter-${filter.key}`}

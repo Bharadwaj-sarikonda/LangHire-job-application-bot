@@ -121,7 +121,12 @@ async def test_next_page_waits_for_results_page_to_change(monkeypatch):
     assert page.url.endswith("start=25")
 
 
-@pytest.mark.parametrize("filters", [{}, {"company": "Acme"}, {"company": "Acme", "date_posted": ""}, {"company": "Acme", "date_posted": "r86400", "job_type": "F"}])
+@pytest.mark.parametrize("filters", [
+    {},
+    {"company": "Acme"},
+    {"company": "Acme", "date_posted": "", "under_10_applicants": ""},
+    {"company": "Acme", "date_posted": "r86400", "job_type": "F"},
+])
 async def test_collection_handoff_keeps_and_reuses_prefiltered_page(monkeypatch, filters):
     calls = {}
 
@@ -191,6 +196,8 @@ async def test_collection_handoff_keeps_and_reuses_prefiltered_page(monkeypatch,
     assert ("COMPANY FILTER" in calls["agent_kwargs"]["task"]) == bool(filters.get("company"))
     from urllib.parse import parse_qs, urlparse
     query = parse_qs(urlparse(calls["search_url"]).query)
+    assert query.get("f_EA") == (["true"] if filters.get("under_10_applicants", "true") else None)
+    assert "f_AL" not in query
     if filters.get("date_posted", "r604800"):
         assert query["f_TPR"] == [filters.get("date_posted", "r604800")]
     else:

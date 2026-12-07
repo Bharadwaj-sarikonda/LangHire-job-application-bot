@@ -40,6 +40,8 @@ async function loadApi(): Promise<ApiModule> {
 }
 
 beforeEach(() => {
+  // Exercise the desktop token bridge mocked by the test setup.
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
   fetchMock = vi.fn(async () => jsonResponse({ ok: true }));
   vi.stubGlobal("fetch", fetchMock);
 });

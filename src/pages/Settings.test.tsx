@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsPage from "./Settings";
@@ -95,6 +95,7 @@ const communityPlugin = {
 
 describe("SettingsPage", () => {
   beforeEach(() => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
     installLocalStorage();
     mockGetSettings.mockResolvedValue(structuredClone(baseSettings) as never);
     mockSaveSettings.mockResolvedValue({ success: true } as never);
@@ -109,6 +110,10 @@ describe("SettingsPage", () => {
       plugin: { name: "new", display_name: "New" },
     } as never);
     mockOpenDialog.mockResolvedValue(null as never);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("shows a loading spinner before settings load", () => {

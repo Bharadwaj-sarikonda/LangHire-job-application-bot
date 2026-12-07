@@ -112,7 +112,7 @@ const stats: JobStats = {
 };
 
 describe("PendingTab", () => {
-  let onJobsChanged: ReturnType<typeof vi.fn>;
+  let onJobsChanged: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     installLocalStorage();

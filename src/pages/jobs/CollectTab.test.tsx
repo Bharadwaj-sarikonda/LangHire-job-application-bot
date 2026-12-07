@@ -63,7 +63,7 @@ const linkedinPlugin = {
 const indeedPlugin = { ...linkedinPlugin, name: "indeed", display_name: "Indeed" };
 
 describe("CollectTab", () => {
-  let onJobsChanged: ReturnType<typeof vi.fn>;
+  let onJobsChanged: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     vi.stubGlobal("alert", vi.fn());
